@@ -47,6 +47,9 @@ def configure_logging(verbosity: int = 0, log_file: str | None = None) -> None:
     # This is what makes the function idempotent: a second call replaces, not stacks.
     for handler in list(logger.handlers):
         if getattr(handler, "_pdf_extractor_handler", False):
+            # close() first so a prior FileHandler releases its file descriptor /
+            # write-lock now, rather than waiting for non-deterministic GC finalization.
+            handler.close()
             logger.removeHandler(handler)
 
     # Console handler: write to stderr so stdout stays clean Markdown output.
