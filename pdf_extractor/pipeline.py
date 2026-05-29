@@ -16,12 +16,16 @@ Stage order:
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from pdf_extractor.collate import collate
 from pdf_extractor.export import export_markdown
 from pdf_extractor.extract import extract_page
 from pdf_extractor.ingest import ingest
 from pdf_extractor.ir import Document
+
+# Module-level logger; no handlers attached here — see logconfig.py.
+logger = logging.getLogger(__name__)
 
 
 async def run(path: str) -> tuple[Document, str]:
@@ -40,6 +44,9 @@ async def run(path: str) -> tuple[Document, str]:
             in the returned Document rather than an exception, so the pipeline
             degrades gracefully on partial content.
     """
+    # Log the start before any work so timing of subsequent records is meaningful.
+    logger.info("pipeline start: %s", path)
+
     # Fail-fast boundary: if the file is unusable, raise immediately before
     # we spin up any concurrent work. Errors here are unrecoverable.
     ingest_result = ingest(path)
@@ -59,6 +66,9 @@ async def run(path: str) -> tuple[Document, str]:
     #   finally block before returning. No handle or mutable state is shared
     #   between invocations, so concurrent calls cannot interfere with each other.
     #   This independence is the key correctness property the prototype validates.
+    # Log before gather so the record appears immediately when dispatch begins —
+    # if gather blocks for several seconds, this line marks the start of the wait.
+    logger.info("MAP: dispatching %d page task(s)", ingest_result.page_count)
     page_results = await asyncio.gather(*[
         asyncio.to_thread(extract_page, path, i)
         for i in range(ingest_result.page_count)
@@ -68,6 +78,9 @@ async def run(path: str) -> tuple[Document, str]:
     # order, but we make collate responsible for sorting so the shape works
     # equally well for multiprocessing.Pool or any other parallel dispatcher).
     document = collate(ingest_result, list(page_results))
+    # Summary at the pipeline level after all stages complete — a single line that
+    # confirms the run was successful and gives the top-level outcome.
+    logger.info("pipeline done: %d block(s), %d warning(s)", len(document.blocks), len(document.warnings))
     return document, export_markdown(document)
 
 

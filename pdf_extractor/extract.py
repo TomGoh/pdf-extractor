@@ -12,12 +12,16 @@ classifier can slot in later without changing any downstream code.
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from dataclasses import dataclass, field
 
 import fitz
 
 from pdf_extractor.ir import Block, Warning, make_block_id
+
+# Module-level logger; no handlers attached here — see logconfig.py.
+logger = logging.getLogger(__name__)
 
 # PyMuPDF encodes span flags as a bitmask; bit 4 (0x10) means the run is bold.
 _BOLD_FLAG = 1 << 4
@@ -118,6 +122,9 @@ def extract_page(path: str, page_index: int) -> PageResult:
             # when this function is called hundreds of times in a parallel map.
             doc.close()
     except Exception as exc:
+        # Warn (not ERROR) because the pipeline degrades gracefully — one bad page
+        # doesn't abort the run, but operators should know something went wrong.
+        logger.warning("page %d — extraction failed: %s", page_index, exc)
         return PageResult(page_index, [], [Warning(page_index, "extraction_failed", str(exc))])
 
     # type == 0 is a text block in PyMuPDF's block-type enum; type == 1 is an image.
@@ -165,4 +172,24 @@ def extract_page(path: str, page_index: int) -> PageResult:
     # Emit a warning for genuinely empty pages (no extractable text blocks) rather
     # than silently returning an empty list — callers can decide whether that matters.
     warnings = [] if blocks else [Warning(page_index, "empty_page", "no extractable text")]
+
+    # INFO summary: how many blocks we kept vs. how many raw text blocks were present.
+    # Counts give a quick sanity check (dropped blocks = whitespace-only spans filtered out).
+    headings = sum(1 for b in blocks if b.type == "heading")
+    paragraphs = sum(1 for b in blocks if b.type == "paragraph")
+    logger.info(
+        "page %d — kept %d/%d text block(s): %d heading(s), %d paragraph(s), body_size=%.1f",
+        page_index, len(blocks), len(text_blocks), headings, paragraphs, body,
+    )
+    for b in blocks:
+        # Per-block "torn into pieces" view: shows how this page was divided and typed.
+        # reading_order (#N) appears in both the format string AND the message so the
+        # idempotent-debug test can search for "#0" reliably.
+        logger.debug(
+            "  p%d#%d %-9s size=%.1f bbox=%s %r",
+            b.page_index, b.reading_order, b.type, b.meta["size"], b.bbox, b.text_raw[:40],
+        )
+    if not blocks:
+        logger.info("page %d — no extractable text (empty_page)", page_index)
+
     return PageResult(page_index, blocks, warnings)

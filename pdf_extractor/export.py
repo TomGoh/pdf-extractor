@@ -9,7 +9,12 @@ gracefully on PDFs with non-standard font scales.
 
 from __future__ import annotations
 
+import logging
+
 from pdf_extractor.ir import Document
+
+# Module-level logger; no handlers attached here — see logconfig.py.
+logger = logging.getLogger(__name__)
 
 
 def export_markdown(document: Document) -> str:
@@ -48,4 +53,14 @@ def export_markdown(document: Document) -> str:
         elif block.type == "paragraph":
             parts.append(block.text_raw)
         # "other" (e.g. images) is skipped in the prototype
-    return "\n\n".join(parts) + "\n"
+    result = "\n\n".join(parts) + "\n"
+    headings = sum(1 for b in document.blocks if b.type == "heading")
+    paragraphs = sum(1 for b in document.blocks if b.type == "paragraph")
+    # "other" counts non-rendered blocks (e.g. images, tables) — useful to know how
+    # much content was silently skipped and whether the prototype needs to handle more types.
+    other = sum(1 for b in document.blocks if b.type not in ("heading", "paragraph"))
+    logger.info(
+        "exported %d block(s): %d heading(s), %d paragraph(s), skipped %d other → %d chars",
+        len(document.blocks), headings, paragraphs, other, len(result),
+    )
+    return result

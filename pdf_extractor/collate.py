@@ -13,9 +13,14 @@ no matter what order the PageResults were added to the input list.
 
 from __future__ import annotations
 
+import logging
+
 from pdf_extractor.extract import PageResult
 from pdf_extractor.ingest import IngestResult
 from pdf_extractor.ir import Document
+
+# Module-level logger; no handlers attached here — see logconfig.py.
+logger = logging.getLogger(__name__)
 
 
 def collate(ingest_result: IngestResult, page_results: list[PageResult]) -> Document:
@@ -49,6 +54,19 @@ def collate(ingest_result: IngestResult, page_results: list[PageResult]) -> Docu
         # Collect warnings from all pages so the caller sees the full picture
         # rather than only the first or last page's problems.
         warnings.extend(pr.warnings)
+
+    # INFO summary: how many MAP results were combined and the resulting block/warning count.
+    # "order restored by page_index" is a reminder of the invariant this function guarantees.
+    logger.info(
+        "collated %d page result(s) → %d block(s), %d warning(s); order restored by page_index",
+        len(page_results), len(blocks), len(warnings),
+    )
+    # DEBUG: the arrival vs. sorted order is the key observable from parallel dispatch.
+    # Seeing these two lists lets operators confirm that out-of-order arrivals were corrected.
+    logger.debug(
+        "page arrival order %s → sorted %s",
+        [pr.page_index for pr in page_results], [pr.page_index for pr in ordered],
+    )
 
     return Document(
         doc_hash=ingest_result.doc_hash,

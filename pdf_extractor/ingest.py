@@ -10,9 +10,13 @@ stage reopens the file per page, so each page extraction stays fully independent
 from __future__ import annotations
 
 import hashlib
+import logging
 from dataclasses import dataclass
 
 import fitz
+
+# Module-level logger; no handlers attached here — see logconfig.py.
+logger = logging.getLogger(__name__)
 
 
 class IngestError(Exception):
@@ -54,4 +58,7 @@ def ingest(path: str) -> IngestResult:
     with open(path, "rb") as fh:
         doc_hash = hashlib.sha256(fh.read()).hexdigest()
 
+    # Emit a summary so operators can confirm which file was accepted and its identity.
+    # The hash is truncated to 8 characters — enough for log correlation without noise.
+    logger.info("ingested %s — %d page(s), hash %s…", path, page_count, doc_hash[:8])
     return IngestResult(path=path, doc_hash=doc_hash, page_count=page_count, metadata=metadata)
